@@ -186,8 +186,14 @@ suspend fun demoUblox(open: () -> Source) {
         println("${message.satellites.size} satellites tracked, $used used in the fix")
         for (satellite in message.satellites) {
           println(
-            "  ${satellite.id}\tel ${satellite.elevation}\taz ${satellite.azimuth}" +
-              "\tsignal ${satellite.signalStrength ?: "-"}\t${satellite.status}",
+            listOf(
+                "  ${satellite.id}",
+                "el ${satellite.elevation}",
+                "az ${satellite.azimuth}",
+                "signal ${satellite.signalStrength ?: "-"}",
+                satellite.status,
+              )
+              .joinToString("\t"),
           )
         }
       }
