@@ -73,6 +73,11 @@ style:
     # veto that PositionCycle.reportsGoodData and NmeaLineReader.readLine are made of. This is high
     # enough for those and still low enough to catch genuinely tangled control flow.
     max: 5
+  StringShouldBeRawString:
+    # Test fixtures spell out the wire format byte for byte: NMEA's CRLF line terminators, gpsd's
+    # quoted JSON keys. A raw string cannot express `\r` at all, and a fixture whose terminators are
+    # invisible is a worse fixture. Library and demo code is still held to the rule.
+    excludes: *testSourceSets
   UnusedPrivateFunction:
     # Ignore private functions annotated with Preview
     ignoreAnnotated:
