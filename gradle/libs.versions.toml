@@ -12,7 +12,7 @@ dokka = "2.3.0"
 hilt = "2.61"
 javax-inject = "1"
 junit = "4.13.2"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 kotlinx-coroutines = "1.11.0"
 kotlinx-datetime = "0.8.0"
 kotlinx-io = "0.9.3"
@@ -43,6 +43,10 @@ android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref
 dependency-analysis-gradle-plugin = { module = "com.autonomousapps:dependency-analysis-gradle-plugin", version.ref = "dependency-analysis" }
 detekt-gradle-plugin = { module = "dev.detekt:detekt-gradle-plugin", version.ref = "detekt" }
 junit = { module = "junit:junit", version.ref = "junit" }
+# Not a dependency of the code: it overrides the copy Dagger's processor brings, which reads Kotlin
+# metadata only up to one version past its own and so lags each Kotlin release. Pinned to `kotlin`
+# so the two move together; see :examples-android's build script.
+kotlin-metadata-jvm = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version.ref = "kotlin" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }

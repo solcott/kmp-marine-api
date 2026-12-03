@@ -126,4 +126,10 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
 
   ksp(libs.hilt.compiler)
+  // Dagger 2.61 and earlier depend on kotlin-metadata-jvm 2.3.x, which refuses to read classes
+  // compiled by Kotlin 2.5 ("maximum supported version is 2.4.0"), failing hiltJavaCompileDebug.
+  // kotlin-metadata-jvm is not shaded into Dagger, so naming the Kotlin-versioned one here wins
+  // conflict resolution on the processor path -- which hiltJavaCompile inherits from `ksp`. Drop
+  // this once a Dagger release ships a kotlin-metadata-jvm that reads the Kotlin in use.
+  ksp(libs.kotlin.metadata.jvm)
 }
