@@ -78,7 +78,7 @@ What is load-bearing, all of it already failing the build when it moves:
 - `GpsdCorpusTest` — per-file counts of legitimately failing lines across 103 device logs; a count moving in **either** direction fails.
 - `CorpusFixTest` — 2089 fixes, 2201 satellite views, 36 headings across the corpus, and the 288 fixes (from 15 of the 103 receivers) that carry a measured accuracy. It pins more than those; the assertions themselves are the record, so read them rather than this line.
 - `SampleDataTest.everyPortedTypeWithCorpusDataIsExercised` — names the types resting only on reference tables rather than real device data.
-- Common tests per target: **421**. One suite, so this number is comparable over time. JVM runs 448 — the same 421 plus the 27 corpus tests, which need classpath resources and so live in `jvmTest`. Android runs the plain 421 through `testAndroidHostTest`. Adding a target does not move this number; it only changes how many targets execute it, and most of the native ones execute it nowhere.
+- Common tests per target: **431**. One suite, so this number is comparable over time. JVM runs 458 — the same 431 plus the 27 corpus tests, which need classpath resources and so live in `jvmTest`. Android runs the plain 431 through `testAndroidHostTest`. Adding a target does not move this number; it only changes how many targets execute it, and most of the native ones execute it nowhere.
 
 This section is the **only** place the per-target test counts are written down; skills, agents and hooks point here rather than repeating them. When one of these numbers moves, `/repin-regressions` covers deciding whether to re-pin it and where each pin lives, and this section is updated in the same commit.
 
