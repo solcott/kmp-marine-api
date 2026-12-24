@@ -25,12 +25,38 @@ private object Sentences {
   const val GGA = "\$GPGGA,120044.567,6011.552,N,02501.941,E,1,00,2.0,28.0,M,19.6,M,,*63"
 }
 
+/**
+ * A second type 5, from another vessel, for the tests that need two sequences in the air at once.
+ */
+private const val OTHER_1 = "53aDpaT000010;CKKB0h4Q8TpLDr222222222216<P:656rd07Tai0CKk5hD"
+private const val OTHER_2 = "Q1C`8888880"
+private const val POSITION_MMSI = 477_553_000
+private const val OTHER_MMSI = 244_660_390
+private const val OTHER_DESTINATION = "R'DAM/LWARDEN"
+
+/** One fragment of a message, with the envelope under the test's control. */
+private fun fragment(
+  number: Int,
+  id: String = "",
+  channel: String = "",
+  payload: String,
+  of: Int = 2,
+  type: String = "AIVDM",
+): String {
+  val fillBits = if (number == of) 2 else 0
+  return Checksum.append("!$type,$of,$number,$id,$channel,$payload,$fillBits")
+}
+
 private fun sentencesOf(vararg lines: String): Flow<Sentence> = flow {
   for (line in lines) {
     val result = SentenceRegistry.Default.parse(line)
     emit(assertIs<ParseResult.Ok>(result, "fixture did not parse: $result").sentence)
   }
 }
+
+/** The senders of the messages decoded from [lines], in the order they came out. */
+private suspend fun mmsisOf(vararg lines: String): List<Int> =
+  sentencesOf(*lines).aisMessages().messages().toList().map { it.mmsi }
 
 class AisFlowTest {
 
@@ -80,19 +106,138 @@ class AisFlowTest {
   }
 
   @Test
-  fun discardsASequenceThatIsInterrupted() = runTest {
-    // A fragment lost to interference means the rest of that message can never be assembled. The
-    // pieces that did arrive are dropped rather than decoded into a message that was never sent.
+  fun keepsASequenceThatASingleSentenceMessageArrivesWithin() = runTest {
+    // The position report is on the other channel, so it says nothing about whether the rest of the
+    // static report is coming. gpsd holds a context per channel and decodes both.
     val results =
-      sentencesOf(Sentences.STATIC_1, Sentences.POSITION, Sentences.STATIC_2).aisMessages().toList()
-    assertEquals(1, results.size, "only the single-sentence message survives")
-    assertIs<AisPositionReport>(assertIs<AisResult.Ok>(results.single()).message)
+      sentencesOf(Sentences.STATIC_1, Sentences.POSITION, Sentences.STATIC_2)
+        .aisMessages()
+        .messages()
+        .toList()
+    assertEquals(2, results.size)
+    assertIs<AisPositionReport>(results[0], "emitted as it arrives, not held behind the sequence")
+    assertEquals("NEW YORK", assertIs<AisStaticAndVoyageData>(results[1]).destination)
+  }
+
+  @Test
+  fun keepsInterleavedSequencesOnTheTwoChannelsApart() = runTest {
+    // The same message id on both, which each channel is free to use, so only the channel tells
+    // them apart.
+    val results =
+      sentencesOf(
+          Sentences.STATIC_1,
+          fragment(1, id = "1", channel = "B", payload = OTHER_1),
+          Sentences.STATIC_2,
+          fragment(2, id = "1", channel = "B", payload = OTHER_2),
+        )
+        .aisMessages()
+        .messages()
+        .toList()
+    assertEquals(listOf(351_759_000, OTHER_MMSI), results.map { it.mmsi })
+    assertEquals(
+      listOf("NEW YORK", OTHER_DESTINATION),
+      results.map { assertIs<AisStaticAndVoyageData>(it).destination },
+    )
+  }
+
+  @Test
+  fun keepsInterleavedSequencesOnOneChannelApartByMessageId() = runTest {
+    // One radio cannot hear this, but a feed merged from two receivers carries it.
+    val results =
+      mmsisOf(
+        Sentences.STATIC_1,
+        fragment(1, id = "2", channel = "A", payload = OTHER_1),
+        Sentences.STATIC_2,
+        fragment(2, id = "2", channel = "A", payload = OTHER_2),
+      )
+    assertEquals(listOf(351_759_000, OTHER_MMSI), results)
+  }
+
+  @Test
+  fun followsAReceiverThatLeavesTheMessageIdEmpty() = runTest {
+    val first = fragment(1, channel = "B", payload = OTHER_1)
+    val second = fragment(2, channel = "B", payload = OTHER_2)
+    assertEquals(
+      listOf(351_759_000, OTHER_MMSI),
+      mmsisOf(Sentences.STATIC_1, first, Sentences.STATIC_2, second),
+    )
+    // The position report is on B too. With no id, what follows it could be the end of any message.
+    assertEquals(listOf(POSITION_MMSI), mmsisOf(first, Sentences.POSITION, second))
+  }
+
+  @Test
+  fun followsAReceiverThatLeavesTheChannelEmpty() = runTest {
+    val first = fragment(1, id = "2", payload = OTHER_1)
+    val second = fragment(2, id = "2", payload = OTHER_2)
+    assertEquals(
+      listOf(POSITION_MMSI, OTHER_MMSI),
+      mmsisOf(first, Sentences.POSITION, second),
+    )
+  }
+
+  @Test
+  fun followsAReceiverThatLeavesBothEmptyOnlyWhileFragmentsAreAdjacent() = runTest {
+    val first = fragment(1, payload = OTHER_1)
+    val second = fragment(2, payload = OTHER_2)
+    assertEquals(listOf(OTHER_MMSI), mmsisOf(first, second))
+    assertEquals(listOf(POSITION_MMSI), mmsisOf(first, Sentences.POSITION, second))
+  }
+
+  @Test
+  fun neverJoinsFragmentsThatDisagreeOnAnIdentifier() = runTest {
+    // Each is the end of some other message whose beginning was lost.
+    val otherId = fragment(2, id = "4", channel = "A", payload = OTHER_2)
+    val otherChannel = fragment(2, id = "1", channel = "B", payload = OTHER_2)
+    val ownVessel = fragment(2, id = "1", channel = "A", payload = OTHER_2, type = "AIVDO")
+    for (stray in listOf(otherId, otherChannel, ownVessel)) {
+      assertEquals(emptyList(), mmsisOf(Sentences.STATIC_1, stray), stray)
+    }
+  }
+
+  @Test
+  fun joinsNothingWhenAFragmentCouldBelongToEitherSequence() = runTest {
+    val onB = fragment(1, id = "1", channel = "B", payload = OTHER_1)
+    val noChannel = fragment(2, id = "1", payload = OTHER_2)
+    assertEquals(emptyList(), mmsisOf(Sentences.STATIC_1, onB, noChannel))
+  }
+
+  @Test
+  fun discardsASequenceMissingItsMiddle() = runTest {
+    // The last fragment matches on channel, id and count, so only the numbering shows the hole.
+    val results =
+      sentencesOf(
+          fragment(1, id = "1", channel = "A", payload = OTHER_1, of = 3),
+          fragment(3, id = "1", channel = "A", payload = OTHER_2, of = 3),
+        )
+        .aisMessages()
+        .toList()
+    assertEquals(emptyList(), results)
+  }
+
+  @Test
+  fun replacesASequenceWhoseIdIsUsedAgain() = runTest {
+    // The ending of the first was lost, and its beginning must not be given the second's.
+    val results =
+      mmsisOf(
+        Sentences.STATIC_1,
+        fragment(1, id = "1", channel = "A", payload = OTHER_1),
+        fragment(2, id = "1", channel = "A", payload = OTHER_2),
+      )
+    assertEquals(listOf(OTHER_MMSI), results)
+  }
+
+  @Test
+  fun givesUpOnASequenceAfterTooManyOtherSentences() = runTest {
+    fun feed(intervening: Int) =
+      arrayOf(Sentences.STATIC_1, *Array(intervening) { Sentences.POSITION }, Sentences.STATIC_2)
+    assertTrue(351_759_000 in mmsisOf(*feed(MAX_INTERVENING_SENTENCES)))
+    assertTrue(351_759_000 !in mmsisOf(*feed(MAX_INTERVENING_SENTENCES + 1)))
   }
 
   @Test
   fun discardsASequenceThatNeverEnds() = runTest {
-    // Held state is bounded: a first fragment that is never followed is dropped when the next
-    // sequence begins, and anything still held when the feed ends is dropped with it.
+    // Held state is bounded: a first fragment that is never followed is dropped when its
+    // id is used again, and anything still held when the feed ends is dropped with it.
     val results =
       sentencesOf(Sentences.STATIC_1, Sentences.STATIC_1, Sentences.STATIC_1).aisMessages().toList()
     assertEquals(emptyList(), results)

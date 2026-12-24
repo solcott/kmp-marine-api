@@ -64,8 +64,10 @@ public interface AisSentence : Sentence {
    * happens, can still be followed.
    *
    * A gap between fragments is not repaired: [previous] is a sentence, not a partial message, so a
-   * caller reassembling one has to keep the sequence itself. [io.github.solcott.marineapi.ais]
-   * does.
+   * caller reassembling one has to keep the sequence itself.
+   * [io.github.solcott.marineapi.ais.aisMessages] does, and is stricter than this: it holds several
+   * sequences at once, where agreeing on one identifier and differing on the other is not enough to
+   * say which of them a fragment belongs to.
    */
   public fun continues(previous: AisSentence): Boolean {
     if (fragmentCount != previous.fragmentCount) return false
